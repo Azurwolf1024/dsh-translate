@@ -1761,6 +1761,9 @@ export function apply(ctx, rawConfig) {
         webServer.register({
           kind: 'prefix',
           path: ASSET_PREFIX,
+          // DSH 0.3 routes default to required authentication; the browser and
+          // the local capture helper need unauthenticated loopback access.
+          auth: 'anonymous',
           handler: (req, res) => serveAsset(req, res).catch((error) => {
             state.log('warn', `asset 失败：${error?.message || error}`)
             if (!res.writableEnded) sendJson(res, 500, { ok: false, error: { code: 'INTERNAL', message: '资源读取失败' } })
@@ -1774,6 +1777,7 @@ export function apply(ctx, rawConfig) {
         webServer.register({
           kind: 'exact',
           path: ROUTE_PATH,
+          auth: 'anonymous',
           handler: (req, res) => {
             handleRequest(state, req, res).catch((error) => {
               state.log('warn', `路由异常：${error?.message || error}`)

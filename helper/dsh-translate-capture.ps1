@@ -383,9 +383,24 @@ function Test-PointNearRects([int]$x, [int]$y, $rects) {
 
 # PDF/WebView 的文本层经常把词间空格吞掉（"TheInnerProduct"），逐字给模型只会原样吐回。
 # 先试一次剪贴板取词（有空白就优先用它），再退化成按大小写边界补空格。
+# PDF text layers sometimes glue a whole line together ("usrelationbetweenvectors...").
+# A two-line selection then contains a single CRLF, which the old "no whitespace at all"
+# check missed -- so neither clipboard nor OCR ran and the glued, truncated string went
+# straight to the model. Normal English prose is ~15% whitespace; glued PDF text is < 2%.
+function Test-GluedText([string]$text) {
+    if (-not $text) { return $false }
+    $value = $text.Trim()
+    if ($value.Length -lt 8) { return $false }
+    if ($value -notmatch '[A-Za-z]') { return $false }
+    if ($value -match '[\u4e00-\u9fff]') { return $false }
+    $spaces = ([regex]::Matches($value, '\s')).Count
+    if ($spaces -eq 0) { return $true }
+    if ($value.Length -lt 24) { return $false }
+    return (($spaces / $value.Length) -lt 0.025)
+}
 function Restore-WordSpacing([string]$text) {
     if (-not $text) { return $text }
-    if ($text -match '\s') { return $text }
+    if (-not (Test-GluedText $text)) { return $text }
     if ($text.Length -lt 8) { return $text }
     $spaced = [regex]::Replace($text, '(?<=[a-z])(?=[A-Z])', ' ')
     $spaced = [regex]::Replace($spaced, '(?<=[A-Za-z])(?=[0-9])', ' ')
@@ -1008,6 +1023,7 @@ function Complete-Translate() {
 # ───────────────────────────── 手势 → 取词 → 翻译 ─────────────────────────────
 
 function Set-AnchorFromRects([DTWin32+POINT]$point, $rects) {
+    if (-not $rects -or $rects.Count -eq 0) { $script:Anchor = $null; return }
     $left = [double]$point.X
     $top = [double]$point.Y
     $right = [double]$point.X
@@ -1132,12 +1148,11 @@ function Invoke-Gesture([DTWin32+POINT]$point, [DTWin32+POINT]$pressPoint) {
     }
     if (-not $text) { Write-Log ('uia: no selection (elevated=' + $elevated + ')') }
     # UIA 没给矩形：拖拽用拖拽框、双击用词框——否则 OCR 会截到 0×0 区域
-    if (-not $script:Anchor) { $script:Anchor = Get-OcrBox $point $pressPoint }
+    if (-not $script:Anchor -or ($script:Anchor.right - $script:Anchor.left) -lt 8 -or ($script:Anchor.bottom - $script:Anchor.top) -lt 8) { $script:Anchor = Get-OcrBox $point $pressPoint }
     # 先 Trim 再判断有没有词间空白（PDF 选区常以 CRLF 结尾）
     if ($text) { $text = $text.Trim() }
 
-    $wordsInLatin = { param($value) $value -and $value -match '[A-Za-z]' -and $value -notmatch '[\u4e00-\u9fff]' -and $value -notmatch '\s' -and $value.Length -ge 8 }
-    $needsHelp = (-not $text) -or (& $wordsInLatin $text)
+    $needsHelp = (-not $text) -or (Test-GluedText $text)
     $ocrBox = $null
     if ($script:Anchor) {
         $ocrBox = $script:Anchor
@@ -1176,11 +1191,13 @@ function Invoke-Gesture([DTWin32+POINT]$point, [DTWin32+POINT]$pressPoint) {
         }
 
         # ── 第三层：OCR（剪贴板也没拿到，或拿到的仍是粘成一串的文本）──
-        $stillBroken = (-not $text) -or (& $wordsInLatin $text)
+        $stillBroken = (-not $text) -or (Test-GluedText $text)
         if ($stillBroken -and $ocrBox) {
             $ocrText = ''
             try { $ocrText = Get-TextViaOcr $ocrBox.left $ocrBox.top $ocrBox.right $ocrBox.bottom } catch { $ocrText = '' }
             if ($ocrText) { $ocrText = $ocrText.Trim() }
+            $ocrHead = if ($ocrText) { ($ocrText.Substring(0, [Math]::Min(48, $ocrText.Length)) -replace '\\s', ' ') } else { '' }
+            Write-Log ('ocr try: box=' + [int]$ocrBox.left + ',' + [int]$ocrBox.top + ',' + [int]$ocrBox.right + ',' + [int]$ocrBox.bottom + ' chars=' + $ocrText.Length + ' head=[' + $ocrHead + ']')
             if ($ocrText -and ($ocrText -match '\s') -and $ocrText.Length -ge [Math]::Max(4, [int]([Math]::Max(1, $text.Length) * 0.5))) {
                 $text = $ocrText
                 $source = $(if ($source -like 'clipboard*') { 'clipboard+ocr' } else { 'ocr' })
@@ -1188,7 +1205,7 @@ function Invoke-Gesture([DTWin32+POINT]$point, [DTWin32+POINT]$pressPoint) {
         }
 
         # 仍然粘在一起：按大小写边界补空格（最后一道）
-        if ($text -and (& $wordsInLatin $text)) {
+        if ($text -and (Test-GluedText $text)) {
             $text = Restore-WordSpacing $text
             $source = $source + '-respaced'
         }
@@ -1215,7 +1232,8 @@ function Invoke-Gesture([DTWin32+POINT]$point, [DTWin32+POINT]$pressPoint) {
     $script:LastTextAt = $now
 
     $appLabel = (Get-ProcessNameOfWindow $hwnd)
-    Write-Log ("gesture app=$appLabel source=$source chars=" + $text.Length)
+    $head = ($text.Substring(0, [Math]::Min(48, $text.Length)) -replace '\s', ' ')
+    Write-Log ("gesture app=$appLabel source=$source chars=" + $text.Length + " head=[" + $head + "]")
     Start-Translate $text $point.X $point.Y
 }
 

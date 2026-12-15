@@ -1,6 +1,6 @@
 {
   "name": "@azurwolf1024/dsh-translate",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "description": "Translate with a local Ollama model inside DeepSeek Harness: in-page selection popup, system-wide selection (UI Automation -> clipboard -> OCR fallback), text and file translation. Stateless requests, unloads the model when idle.",
   "type": "module",
   "main": "./index.js",
@@ -29,7 +29,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.0-0 <0.3.0-0"
+    "dsh": "^0.3.0-rc.2"
   },
   "license": "MIT",
   "dsh": {

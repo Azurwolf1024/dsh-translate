@@ -2,6 +2,13 @@
 
 本项目从「个人可用的翻译插件」演进到「可分享安装」的过程记录。版本号与 `package.json` 同步。
 
+## 1.7.6 — 适配 DSH 0.3 并修复 Edge PDF 划译
+
+- 兼容 DSH 0.3.0-rc.2：`engines.dsh` 改为 `^0.3.0-rc.2`。
+- 0.3 的 `webServer` 具名路由默认要求认证；`/dsh-translate/api` 与 `/dsh-translate/assets` 显式声明 `auth: 'anonymous'`（路由自带 Origin/跨站校验，且只监听回环），恢复浏览器与系统级划译 helper 的访问。
+- 系统级划译：用空白占比判断 PDF 文本层粘连，跨行选区不再漏判；UIA 不返回选区矩形时回退到拖拽框并启用 OCR 重读。
+- 日志增加取词来源、首段和 OCR 结果，便于排查。
+
 ## 1.7.5 — 修「改名后插件栏/侧栏图标消失」
 
 - 根因：包名改成 `@azurwolf1024/dsh-translate` 后，两个地方仍写旧名 `dsh-translate`：
